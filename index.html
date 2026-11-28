@@ -162,6 +162,19 @@ html.light .top>.bolt{color:#fff;filter:drop-shadow(0 0 2px #2a8fa0) drop-shadow
 html.light .top>.fl{background:radial-gradient(40% 140% at 34% 0%,rgba(255,255,255,.8),transparent 70%)}
 html.light .top>.fl.f2{background:radial-gradient(40% 140% at 70% 0%,rgba(255,255,255,.8),transparent 70%)}
 @media (prefers-reduced-motion:reduce){.top>.bolt,.top>.fl{animation:none!important}}
+.calhead .mnavs{display:flex;gap:.35em;align-items:center;margin-left:auto}
+.mnav{background:var(--card2,transparent);border:1px solid var(--line);color:var(--tx);border-radius:.55em;min-width:2em;height:2em;line-height:1;font-size:.95em;cursor:pointer;font-family:inherit;transition:.15s;padding:0 .5em}
+.mnav:hover{border-color:#3A9AA6;background:rgba(63,179,196,.14)}.mnav.tdy{font-size:.72em;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+body.desk .ev .eh{display:block;font-style:normal;font-weight:500;font-size:.82em;opacity:.8;margin-top:.1em;overflow:hidden;text-overflow:ellipsis}
+body.cmp .ev .eh{display:none}
+.cell.xmas{background-image:linear-gradient(180deg,rgba(200,55,55,.13),rgba(45,140,85,.10))!important;box-shadow:inset 0 2px 0 rgba(214,69,65,.75),inset 0 -2px 0 rgba(56,125,78,.6)}
+body.desk .cell.xmas::after{content:"";display:block;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
+background-image:radial-gradient(circle,rgba(255,255,255,.75) 0 1.2px,transparent 1.8px),radial-gradient(circle,rgba(255,255,255,.5) 0 1px,transparent 1.6px),radial-gradient(circle,rgba(255,255,255,.6) 0 1.4px,transparent 2px);
+background-size:46px 46px,67px 67px,89px 89px;background-position:0 0,20px 10px,40px 30px;animation:snowfall 16s linear infinite;opacity:.55}
+html.light body.desk .cell.xmas::after{background-image:radial-gradient(circle,rgba(110,160,195,.8) 0 1.2px,transparent 1.8px),radial-gradient(circle,rgba(110,160,195,.55) 0 1px,transparent 1.6px),radial-gradient(circle,rgba(110,160,195,.65) 0 1.4px,transparent 2px)}
+@keyframes snowfall{to{background-position:6px 46px,24px 77px,46px 119px}}
+.ev.cane{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.16) 0 7px,rgba(255,255,255,0) 7px 14px)!important}
+@media (prefers-reduced-motion:reduce){body.desk .cell.xmas::after{animation:none!important}}
 body.cmp .top{padding:10px 12px!important}
 @media (prefers-reduced-motion:reduce){.wtr{animation:none!important}}
 html.light #status{color:#7A8F9D}
@@ -253,7 +266,7 @@ function parseEvents(rows){
     var title = (r[2] || '').trim(), time = r[3] || '', host = (r[4] || '').trim(), col = (r[5] || '').trim();
     var archived = time.indexOf('​') >= 0;
     time = time.replace(/​/g, '').trim();
-    out.push({s:s, e:e, title:title, time:time, host:host, colname:col, archived:archived, war: title.indexOf('⚔') === 0});
+    out.push({s:s, e:e, title:title, time:time, host:host, colname:col, archived:archived, war: title.indexOf('⚔') === 0, xmas: /christmas/i.test(title)});
   });
   return out;
 }
@@ -352,7 +365,7 @@ function render(){
  if(rules.length)h+='<div class="rules">'+rules.map(function(p){return '<p>'+esc(p)+'</p>'}).join('')+'</div>';
  h+='</div><div class="card next"><div class="lbl">Next events</div>';
  if(!up.length)h+='<div style="color:var(--mut)">No upcoming events</div>';
- up.forEach(function(e){var dd=idxToDate(e.s);h+='<div class="nrow"><div class="dt"><b>'+dd.getUTCDate()+'</b><span>'+MON3[dd.getUTCMonth()].toUpperCase()+'</span></div><div class="nt" style="--c:'+e.color+'">'+esc(e.title)+'<small>'+esc(DAYS[dd.getUTCDay()]+(e.e>e.s?' to '+fmtDay(e.e):'')+(e.time?' | '+e.time:''))+'</small></div></div>'});
+ up.forEach(function(e){var dd=idxToDate(e.s);h+='<div class="nrow"><div class="dt"><b>'+dd.getUTCDate()+'</b><span>'+MON3[dd.getUTCMonth()].toUpperCase()+'</span></div><div class="nt" style="--c:'+e.color+'">'+esc(e.title)+'<small>'+esc(DAYS[dd.getUTCDay()]+(e.e>e.s?' to '+fmtDay(e.e):'')+(e.time?' | '+e.time:'')+(e.host?' | Host: '+e.host:''))+'</small></div></div>'});
  h+='</div>';
  var hist=[];
  var cur=/(\w{3})\w*\s+(\d{1,2})\s+(\w{3})/.exec(cell(d.war,1,0));
@@ -369,13 +382,13 @@ function render(){
   return '<div class="hr'+(i===0?' cur':'')+'" style="opacity:'+[1,.78,.55,.36][i]+'"><div class="hd"><b>'+esc(r.d)+'</b><span>'+esc(r.w)+'</span></div><div class="ho">'+esc(r.o)+'<small>'+esc(r.t)+'</small></div><div class="hres"><span class="rc '+cls+'">'+esc(r.r||'-')+'</span>'+(r.s?'<div class="sc">'+esc(r.s)+'</div>':'')+'</div></div>'}).join('')+'</div>'}
 h+='</div>';
  /* calendar */
- h+='<div class="card calwrap"><div class="calhead"><h2>'+MONTHS[tm].toUpperCase()+'<span>'+ty+'</span></h2></div><div class="dow">'+['SUN','MON','TUE','WED','THU','FRI','SAT'].map(function(x){return '<div>'+x+'</div>'}).join('')+'</div>';
+ h+='<div class="card calwrap"><div class="calhead"><h2>'+MONTHS[tm].toUpperCase()+'<span>'+ty+'</span></h2><div class="mnavs"><button type="button" class="mnav" data-m="-1" aria-label="Previous month">&#8249;</button><button type="button" class="mnav" data-m="1" aria-label="Next month">&#8250;</button>'+(off?'<button type="button" class="mnav tdy" data-m="0">Today</button>':'')+'</div></div><div class="dow">'+['SUN','MON','TUE','WED','THU','FRI','SAT'].map(function(x){return '<div>'+x+'</div>'}).join('')+'</div>';
  h+='<div class="grid" style="grid-template-rows:repeat('+weeks+',minmax(0,1fr))">';
  var maxShow=4;var bubs='';
  for(var i=0;i<weeks*7;i++){var di=startI+i,dd=idxToDate(di);
   var evs=events.filter(function(e){return e.s<=di&&e.e>=di}).sort(function(a,b){return a.s-b.s||b.e-a.e});
-  h+='<div class="cell'+(dd.getUTCMonth()!==tm?' out':'')+(di===todayI?' today':'')+'" data-di="'+di+'"><div class="n">'+dd.getUTCDate()+'</div>';
-  evs.slice(0,maxShow).forEach(function(e){h+='<div class="ev'+(e.s<di?' cont':'')+'" data-i="'+events.indexOf(e)+'" style="background:'+e.color+'" >'+esc(e.title)+'</div>'});
+  var xm=evs.some(function(e){return e.xmas});h+='<div class="cell'+(dd.getUTCMonth()!==tm?' out':'')+(di===todayI?' today':'')+(xm?' xmas':'')+'" data-di="'+di+'"><div class="n">'+dd.getUTCDate()+'</div>';
+  evs.slice(0,maxShow).forEach(function(e){h+='<div class="ev'+(e.s<di?' cont':'')+(e.xmas?' cane':'')+'" data-i="'+events.indexOf(e)+'" style="background:'+e.color+'" >'+(e.xmas&&e.s===di?'&#10052; ':'')+esc(e.title)+((e.host&&!e.war&&(e.s===di||dd.getUTCDay()===0))?'<i class="eh">Host: '+esc(e.host)+'</i>':'')+'</div>'});
   if(evs.length>maxShow)h+='<div class="more">+'+(evs.length-maxShow)+' more</div>';
   h+=bubs+'</div>';}
  h+='</div>';
@@ -394,6 +407,7 @@ h+='</div>';
  h+='</div></div>';
  document.getElementById('app').innerHTML=h;tick();fit();applySel();
 }
+document.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('.mnav');if(!b)return;var m=+b.getAttribute('data-m');off=m===0?0:off+m;render()});
 function tick(){var c=document.getElementById('clk');if(!c)return;var n=now();c.innerHTML=pad(n.getUTCHours())+':'+pad(n.getUTCMinutes())+'<small>TCT</small>';document.getElementById('dte').textContent=DAYS[n.getUTCDay()]+' '+n.getUTCDate()+' '+MONTHS[n.getUTCMonth()]+' '+n.getUTCFullYear()}
 function fit(){var b=document.body,vw=innerWidth,vh=innerHeight;b.classList.remove('desk','med','cmp');
  var m=(vw>=900&&vw/vh>=1.25)?'desk':(vw>=700?'med':'cmp');b.classList.add(m);
