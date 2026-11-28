@@ -388,7 +388,7 @@ h+='</div>';
  for(var i=0;i<weeks*7;i++){var di=startI+i,dd=idxToDate(di);
   var evs=events.filter(function(e){return e.s<=di&&e.e>=di}).sort(function(a,b){return a.s-b.s||b.e-a.e});
   var xm=evs.some(function(e){return e.xmas});h+='<div class="cell'+(dd.getUTCMonth()!==tm?' out':'')+(di===todayI?' today':'')+(xm?' xmas':'')+'" data-di="'+di+'"><div class="n">'+dd.getUTCDate()+'</div>';
-  evs.slice(0,maxShow).forEach(function(e){h+='<div class="ev'+(e.s<di?' cont':'')+(e.xmas?' cane':'')+'" data-i="'+events.indexOf(e)+'" style="background:'+e.color+'" >'+(e.xmas&&e.s===di?'&#10052; ':'')+esc(e.title)+((e.host&&!e.war&&(e.s===di||dd.getUTCDay()===0))?'<i class="eh">Host: '+esc(e.host)+'</i>':'')+'</div>'});
+  evs.slice(0,maxShow).forEach(function(e){h+='<div class="ev'+(e.s<di?' cont':'')+(e.xmas?' cane':'')+'" data-i="'+events.indexOf(e)+'" style="background:'+e.color+'" >'+(e.xmas?'&#10052; ':'')+esc(e.title)+((e.host&&!e.war)?'<i class="eh">Host: '+esc(e.host)+'</i>':'')+'</div>'});
   if(evs.length>maxShow)h+='<div class="more">+'+(evs.length-maxShow)+' more</div>';
   h+=bubs+'</div>';}
  h+='</div>';
