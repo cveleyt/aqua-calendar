@@ -168,13 +168,14 @@ html.light .top>.fl.f2{background:radial-gradient(40% 140% at 70% 0%,rgba(255,25
 body.desk .ev .eh{display:block;font-style:normal;font-weight:500;font-size:.82em;opacity:.8;margin-top:.1em;overflow:hidden;text-overflow:ellipsis}
 body.cmp .ev .eh{display:none}
 .cell.xmas{background-image:linear-gradient(180deg,rgba(200,55,55,.13),rgba(45,140,85,.10))!important;box-shadow:inset 0 2px 0 rgba(214,69,65,.75),inset 0 -2px 0 rgba(56,125,78,.6)}
-body.desk .cell.xmas::after{content:"";display:block;position:absolute;inset:0;border-radius:inherit;pointer-events:none;z-index:0;
-background-image:radial-gradient(circle,rgba(255,255,255,.75) 0 1.2px,transparent 1.8px),radial-gradient(circle,rgba(255,255,255,.5) 0 1px,transparent 1.6px),radial-gradient(circle,rgba(255,255,255,.6) 0 1.4px,transparent 2px);
-background-size:46px 46px,67px 67px,89px 89px;background-position:0 0,20px 10px,40px 30px;animation:snowfall 16s linear infinite;opacity:.55}
-html.light body.desk .cell.xmas::after{background-image:radial-gradient(circle,rgba(110,160,195,.8) 0 1.2px,transparent 1.8px),radial-gradient(circle,rgba(110,160,195,.55) 0 1px,transparent 1.6px),radial-gradient(circle,rgba(110,160,195,.65) 0 1.4px,transparent 2px)}
-@keyframes snowfall{to{background-position:6px 46px,24px 77px,46px 119px}}
 .ev.cane{background-image:repeating-linear-gradient(135deg,rgba(255,255,255,.16) 0 7px,rgba(255,255,255,0) 7px 14px)!important}
-@media (prefers-reduced-motion:reduce){body.desk .cell.xmas::after{animation:none!important}}
+body.desk .cell>.snow,.cell>.snow{position:absolute!important;inset:0;overflow:hidden;pointer-events:none;border-radius:inherit;z-index:1!important}
+.snow .sf{position:absolute;top:0;height:100%;width:var(--s);animation:sfall var(--d) linear infinite;animation-delay:var(--l);will-change:transform}
+.snow .sf::before{content:"";display:block;width:var(--s);height:var(--s);border-radius:50%;background:#fff;opacity:var(--o);box-shadow:0 0 3px rgba(255,255,255,.5)}
+html.light .snow .sf::before{background:#6EA0C3;box-shadow:none}
+@keyframes sfall{from{transform:translate(0,-8%)}to{transform:translate(var(--x),100%)}}
+body.cmp .cell .snow{display:none}
+@media (prefers-reduced-motion:reduce){.snow .sf{animation:none!important}}
 body.cmp .top{padding:10px 12px!important}
 @media (prefers-reduced-motion:reduce){.wtr{animation:none!important}}
 html.light #status{color:#7A8F9D}
@@ -296,7 +297,7 @@ var off=0,EV=[],DESC=[];var WATER="<div class=\"wm\"><svg class=\"wtr a\" xmlns=
    p.onfinish=function(){b.remove();cell.__n--};
   };
  }
- function start(cell){if(cell.__bt)return;spawn(cell);cell.__bt=setInterval(function(){if(Math.random()<.75)spawn(cell)},rnd(260,420))}
+ function start(cell){if(window.__noBub||cell.__bt)return;spawn(cell);cell.__bt=setInterval(function(){if(Math.random()<.75)spawn(cell)},rnd(260,420))}
  function stop(cell){clearInterval(cell.__bt);cell.__bt=null}
  document.addEventListener('mouseover',function(e){if(RM||!document.body.classList.contains('desk'))return;var c=e.target.closest&&e.target.closest('.cell');if(!c||c.classList.contains('out')||c.contains(e.relatedTarget))return;start(c)});
  document.addEventListener('mouseout',function(e){var c=e.target.closest&&e.target.closest('.cell');if(!c||c.contains(e.relatedTarget))return;stop(c)});
@@ -384,13 +385,13 @@ h+='</div>';
  /* calendar */
  h+='<div class="card calwrap"><div class="calhead"><h2>'+MONTHS[tm].toUpperCase()+'<span>'+ty+'</span></h2><div class="mnavs"><button type="button" class="mnav" data-m="-1" aria-label="Previous month">&#8249;</button><button type="button" class="mnav" data-m="1" aria-label="Next month">&#8250;</button>'+(off?'<button type="button" class="mnav tdy" data-m="0">Today</button>':'')+'</div></div><div class="dow">'+['SUN','MON','TUE','WED','THU','FRI','SAT'].map(function(x){return '<div>'+x+'</div>'}).join('')+'</div>';
  h+='<div class="grid" style="grid-template-rows:repeat('+weeks+',minmax(0,1fr))">';
- var maxShow=4;var bubs='';
+ var maxShow=4;var bubs='';window.__noBub=(tm===11);
  for(var i=0;i<weeks*7;i++){var di=startI+i,dd=idxToDate(di);
   var evs=events.filter(function(e){return e.s<=di&&e.e>=di}).sort(function(a,b){return a.s-b.s||b.e-a.e});
-  var xm=evs.some(function(e){return e.xmas});h+='<div class="cell'+(dd.getUTCMonth()!==tm?' out':'')+(di===todayI?' today':'')+(xm?' xmas':'')+'" data-di="'+di+'"><div class="n">'+dd.getUTCDate()+'</div>';
+  var xm=evs.some(function(e){return e.xmas});var sn='';if(xm){sn='<div class="snow">';for(var k=0;k<11;k++){var sz=(1+Math.random()*2.2).toFixed(1);sn+='<i class="sf" style="left:'+(Math.random()*96).toFixed(1)+'%;--s:'+sz+'px;--o:'+(.35+Math.random()*.55).toFixed(2)+';--d:'+(7+Math.random()*9).toFixed(1)+'s;--l:-'+(Math.random()*16).toFixed(1)+'s;--x:'+((Math.random()-.5)*26).toFixed(0)+'px"></i>'}sn+='</div>'}h+='<div class="cell'+(dd.getUTCMonth()!==tm?' out':'')+(di===todayI?' today':'')+(xm?' xmas':'')+'" data-di="'+di+'"><div class="n">'+dd.getUTCDate()+'</div>';
   evs.slice(0,maxShow).forEach(function(e){h+='<div class="ev'+(e.s<di?' cont':'')+(e.xmas?' cane':'')+'" data-i="'+events.indexOf(e)+'" style="background:'+e.color+'" >'+(e.xmas?'&#10052; ':'')+esc(e.title)+((e.host&&!e.war)?'<i class="eh">Host: '+esc(e.host)+'</i>':'')+'</div>'});
   if(evs.length>maxShow)h+='<div class="more">+'+(evs.length-maxShow)+' more</div>';
-  h+=bubs+'</div>';}
+  h+=bubs+sn+'</div>';}
  h+='</div>';
  var me=events.filter(function(e){var x=idxToDate(e.s);return x.getUTCMonth()===tm&&x.getUTCFullYear()===ty}).sort(function(a,b){return a.s-b.s});
  h+='<div class="agenda">'+me.map(function(e){return '<div class="ag" data-s="'+e.s+'" data-e="'+e.e+'" style="background:'+e.color+'"><span>'+esc(fmtDay(e.s))+'</span><span>'+esc(e.title)+'</span></div>'}).join('')+'</div></div>';
