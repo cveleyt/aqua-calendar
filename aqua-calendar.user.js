@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.6.3
+// @version      1.7.0
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -111,7 +111,27 @@
     function next() { if (i >= ps.length) return Promise.reject(lastErr || new Error('no report')); return api(ps[i++]).catch(function (e) { if (!lastErr) lastErr = e; return next(); }); }
     return next();
   }
-  function myWar(warId) {
+  function warStart(w) {
+    var m = /(\d{1,2})\s+([A-Za-z]{3})[^|]*\|\s*(\d{1,2}):(\d{2})/.exec((w && w.date) || ''); if (!m) return 0;
+    var mi = MON.indexOf(m[2].charAt(0).toUpperCase() + m[2].slice(1, 3).toLowerCase()); if (mi < 0) return 0;
+    var n = new Date(), y = n.getUTCFullYear(), t = Date.UTC(y, mi, +m[1], +m[3], +m[4]);
+    if (t - n.getTime() > 200 * 86400000) t = Date.UTC(y - 1, mi, +m[1], +m[3], +m[4]);
+    return Math.floor(t / 1000);
+  }
+  function liveScore(w) {
+    var from = warStart(w); if (!from) return Promise.reject(new Error('no war start'));
+    return api('v2/user/attacks?limit=100&sort=desc&from=' + from).then(function (j) {
+      var list = vals(j && j.attacks), hasFlag = list.some(function (a) { return a && a.is_ranked_war != null; }), sc = 0, n = 0;
+      list.forEach(function (a) {
+        if (!a || (a.started || 0) < from || !(a.respect_gain > 0)) return;
+        if (hasFlag && !a.is_ranked_war) return;
+        var ch = a.modifiers && +a.modifiers.chain > 0 ? +a.modifiers.chain : 1;
+        sc += a.respect_gain / ch; n++;
+      });
+      return { state: 'ok', score: sc, attacks: n, est: true };
+    });
+  }
+  function myWar(warId, war) {
     if (!getKey()) return Promise.resolve({ state: 'nokey' });
     var cache = null; try { cache = JSON.parse(GM_getValue('aquaMy', 'null')); } catch (e) {}
     if (cache && cache.w === warId && Date.now() - cache.t < 60000) return Promise.resolve(cache.v);
@@ -120,6 +140,9 @@
       var id = b.player_id; if (!id || !warId) throw new Error('no war id');
       return firstReport(warId).then(function (rep) {
         var me = findMe(rep, id); return done(me ? { state: 'ok', score: me.score, attacks: me.attacks } : { state: 'none' });
+      }, function (e) {
+        if (war && war.ended) throw e;
+        return liveScore(war).then(done);
       });
     }).catch(function (e) { return { state: 'err', msg: e.message }; });
   }
@@ -213,11 +236,11 @@
       if (m.state === 'err') return '<div class="hint">Your score: ' + esc(m.msg || 'unavailable') + ' (<a id="aqc-key2">key</a>)</div>';
       if (m.state === 'none') return '<div class="hint">Your score: none yet (no attacks counted)</div>';
       var sc = Math.round(m.score * 100) / 100, cap = w.hitCap;
-      return '<div class="hd"><span>Your score</span><span><b>' + fmtN(Math.round(sc)) + '</b>' + (cap ? ' / ' + fmtN(cap) + ' hit cap' : '') + (m.attacks != null ? ' | ' + m.attacks + ' hits' : '') + '</span></div>' + (cap ? bar(sc, cap, 'y') : '');
+      return '<div class="hd"><span>Your score' + (m.est ? ' (est.)' : '') + '</span><span><b>' + fmtN(Math.round(sc)) + '</b>' + (cap ? ' / ' + fmtN(cap) + ' hit cap' : '') + (m.attacks != null ? ' | ' + m.attacks + ' hits' : '') + '</span></div>' + (cap ? bar(sc, cap, 'y') : '');
     }
     function fillYou(d) {
       if (!d.war) return;
-      myWar(d.war.warId).then(function (m) { var el = document.getElementById('aqc-you'); if (el) el.innerHTML = youHtml(m, d.war); });
+      myWar(d.war.warId, d.war).then(function (m) { var el = document.getElementById('aqc-you'); if (el) el.innerHTML = youHtml(m, d.war); });
     }
     function draw(d) {
       last = d;
