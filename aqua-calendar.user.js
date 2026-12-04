@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.6.2
+// @version      1.6.3
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -209,6 +209,7 @@
     }
     function youHtml(m, w) {
       if (m.state === 'nokey') return '<div class="hint">Your score: <a id="aqc-key2">add your API key</a></div>';
+      if (m.state === 'err' && /incorrect id/i.test(m.msg || '') && !w.ended) return '<div class="hint">Your score: Torn publishes it after the war ends</div>';
       if (m.state === 'err') return '<div class="hint">Your score: ' + esc(m.msg || 'unavailable') + ' (<a id="aqc-key2">key</a>)</div>';
       if (m.state === 'none') return '<div class="hint">Your score: none yet (no attacks counted)</div>';
       var sc = Math.round(m.score * 100) / 100, cap = w.hitCap;
