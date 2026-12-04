@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.8.1
+// @version      1.8.2
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -152,7 +152,7 @@
       out.push('basic OK (player ' + b.player_id + ')');
       return load(false).then(function (d) {
         var id = d.war && d.war.warId; out.push('war id from sheet: ' + id);
-        var paths = repPaths(id).concat(['v2/user/attacks?limit=3&sort=desc']);
+        var paths = repPaths(id).concat(['v2/user/attacks?limit=3&sort=desc', 'faction/?selections=chain', 'faction/?selections=rankedwars']);
         return paths.reduce(function (p, path) { return p.then(function () { return api(path).then(function (j) { out.push(path + ' => ' + JSON.stringify(j).slice(0, 1500)); }, function (e) { out.push(path + ' => ' + e.message); }); }); }, Promise.resolve());
       });
     }).catch(function (e) { out.push('failed: ' + e.message); }).then(function () { return out.join('\n\n'); });
@@ -277,18 +277,20 @@
       p.style.display = 'block'; theme(); p.innerHTML = '<div class="m">Loading...</div>';
       load(false).then(draw, function (e) { p.innerHTML = '<div class="m">Could not load the calendar (' + esc(e.message) + ')</div>'; });
     }
-    var chain = null, tmr = null;
+    var chain = null, chainErr = '';
     function paintChain() {
       var el = document.getElementById('aqc-chain'), rem = chain && chain.end ? chain.end - Math.floor(Date.now() / 1000) : 0, red = rem > 0 && rem < 60;
       p.classList.toggle('red', red); b.classList.toggle('red', red);
       if (!el) return;
-      if (!chain || rem <= 0 || !(chain.cur > 0)) { el.innerHTML = ''; return; }
+      if (chainErr) { el.innerHTML = '<div class="ch"><span>Chain: ' + esc(chainErr) + '</span></div>'; return; }
+      if (!chain) { el.innerHTML = '<div class="ch"><span>Chain: loading...</span></div>'; return; }
+      if (rem <= 0 || !(chain.cur > 0)) { el.innerHTML = '<div class="ch"><span>Chain: none active</span></div>'; return; }
       var mm = Math.floor(rem / 60), ss = rem % 60;
       el.innerHTML = '<div class="ch"><span>Chain ' + chain.cur + (chain.max ? ' / ' + chain.max : '') + '</span><b>' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss + '</b></div>';
     }
     function pollChain() {
       if (!getKey()) return;
-      api('faction/?selections=chain').then(function (j) { var c = j && j.chain || {}; chain = { cur: +c.current || 0, max: +c.max || 0, end: +c.timeout || 0 }; paintChain(); }, function () {});
+      api('faction/?selections=chain').then(function (j) { var c = j && j.chain || {}; chain = { cur: +c.current || 0, max: +c.max || 0, end: +c.timeout || 0 }; chainErr = ''; paintChain(); }, function (e) { chainErr = e.message; paintChain(); });
     }
     function pollMine() {
       if (p.style.display !== 'block' || !last || !last.war || last.war.ended || !getKey()) return;
