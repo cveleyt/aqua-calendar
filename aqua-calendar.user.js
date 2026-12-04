@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.8.0
+// @version      1.8.1
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -225,11 +225,15 @@
     function chipCls(t) { t = (t || '').toUpperCase(); return t === 'UPCOMING' ? 'up' : t === 'ONGOING' ? 'on' : ''; }
     function fmtN(n) { return n == null ? '-' : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
     function bar(v, cap, cls, other) { var w = cap ? Math.min(100, (v || 0) / cap * 100) : ((v || 0) + (other || 0) ? (v || 0) / ((v || 0) + (other || 0)) * 100 : 0); return '<span class="bar"><i class="' + cls + '" style="width:' + w.toFixed(1) + '%"></i></span>'; }
-    function scoreHtml(w, vs) {
-      if (w.scoreA == null && w.scoreB == null && !w.capA && !w.capB) return '';
-      var h = '<div class="sc">';
+    function rowsHtml(w, vs) {
+      var h = '';
       h += '<div class="rw"><span class="nm">' + esc(vs[0]) + '</span>' + bar(w.scoreA, w.capA, '', w.scoreB) + '<span class="num"><b>' + fmtN(w.scoreA) + '</b>' + (w.capA ? ' / ' + fmtN(w.capA) : '') + '</span></div>';
       h += '<div class="rw"><span class="nm">' + esc(vs[1] || '') + '</span>' + bar(w.scoreB, w.capB, 'o', w.scoreA) + '<span class="num"><b>' + fmtN(w.scoreB) + '</b>' + (w.capB ? ' / ' + fmtN(w.capB) : '') + '</span></div>';
+      return h;
+    }
+    function scoreHtml(w, vs) {
+      if (w.scoreA == null && w.scoreB == null && !w.capA && !w.capB) return '';
+      var h = '<div class="sc"><div id="aqc-rows">' + rowsHtml(w, vs) + '</div>';
       h += '<div class="you" id="aqc-you"><div class="hint">Your score: loading...</div></div></div>';
       return h;
     }
@@ -290,6 +294,17 @@
       if (p.style.display !== 'block' || !last || !last.war || last.war.ended || !getKey()) return;
       myWar(last.war.warId, last.war, true).then(function (m) { var el = document.getElementById('aqc-you'); if (el) el.innerHTML = youHtml(m, last.war); });
     }
+    function pollFaction() {
+      if (p.style.display !== 'block' || !last || !last.war || last.war.ended || !getKey()) return;
+      api('faction/?selections=rankedwars').then(function (j) {
+        var rw = vals(j && j.rankedwars), w = last.war, hit = null;
+        rw.forEach(function (r) { if (r && (+r.id === +w.warId)) hit = r; });
+        if (!hit) return;
+        vals(hit.factions).forEach(function (f) { if (+f.id === 10174) w.scoreA = +f.score; else w.scoreB = +f.score; });
+        var el = document.getElementById('aqc-rows'); if (el) el.innerHTML = rowsHtml(w, w.vs.split(' vs '));
+      }, function () {});
+    }
+    setInterval(pollFaction, 3000);
     setInterval(paintChain, 1000); setInterval(pollChain, 4000); setInterval(pollMine, 3000); setTimeout(pollChain, 1500);
     theme();
     p.addEventListener('click', function (ev) {
