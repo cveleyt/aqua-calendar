@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.7.0
+// @version      1.8.0
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -131,10 +131,10 @@
       return { state: 'ok', score: sc, attacks: n, est: true };
     });
   }
-  function myWar(warId, war) {
+  function myWar(warId, war, force) {
     if (!getKey()) return Promise.resolve({ state: 'nokey' });
     var cache = null; try { cache = JSON.parse(GM_getValue('aquaMy', 'null')); } catch (e) {}
-    if (cache && cache.w === warId && Date.now() - cache.t < 60000) return Promise.resolve(cache.v);
+    if (!force && cache && cache.w === warId && Date.now() - cache.t < 60000) return Promise.resolve(cache.v);
     var done = function (v) { try { GM_setValue('aquaMy', JSON.stringify({ t: Date.now(), w: warId, v: v })); } catch (e) {} return v; };
     return api('user/?selections=basic').then(function (b) {
       var id = b.player_id; if (!id || !warId) throw new Error('no war id');
@@ -152,8 +152,8 @@
       out.push('basic OK (player ' + b.player_id + ')');
       return load(false).then(function (d) {
         var id = d.war && d.war.warId; out.push('war id from sheet: ' + id);
-        var paths = repPaths(id);
-        return paths.reduce(function (p, path) { return p.then(function () { return api(path).then(function (j) { out.push(path + ' => ' + JSON.stringify(j).slice(0, 700)); }, function (e) { out.push(path + ' => ' + e.message); }); }); }, Promise.resolve());
+        var paths = repPaths(id).concat(['v2/user/attacks?limit=3&sort=desc']);
+        return paths.reduce(function (p, path) { return p.then(function () { return api(path).then(function (j) { out.push(path + ' => ' + JSON.stringify(j).slice(0, 1500)); }, function (e) { out.push(path + ' => ' + e.message); }); }); }, Promise.resolve());
       });
     }).catch(function (e) { out.push('failed: ' + e.message); }).then(function () { return out.join('\n\n'); });
   }
@@ -194,6 +194,9 @@
     '#aqc-pop .sc .bar i.o{background:linear-gradient(90deg,#8c3a3a,#c0504d)}#aqc-pop .sc .bar i.y{background:linear-gradient(90deg,#b8902a,#e0b84a)}' +
     '#aqc-pop .sc .nm{color:var(--mut)!important;font-size:10.5px}#aqc-pop .sc .num{color:var(--tx)!important;font-size:10.5px;white-space:nowrap}#aqc-pop .sc .num b{color:var(--tx)!important}' +
     '#aqc-pop .you{border-top:1px solid var(--sep);margin-top:6px;padding-top:6px}' +
+    '#aqc-pop .ch{display:flex;justify-content:space-between;align-items:center;padding:5px 10px;border-top:1px solid var(--sep);background:var(--row);font-size:11px;color:var(--mut)!important}#aqc-pop .ch b{color:var(--tx)!important;font-size:14px;font-variant-numeric:tabular-nums}' +
+    '@keyframes aqcp{0%{border-color:rgba(95,179,179,.35);box-shadow:0 2px 10px rgba(0,0,0,.7)}50%{border-color:#ff2a2a;box-shadow:0 0 14px #ff2a2a}}@keyframes aqcg{0%{background:#14606a}50%{background:#b01919}}@keyframes aqcb{0%{background:#0e2a33}50%{background:#b01919}}' +
+    '#aqc-pop.red{animation:aqcp 1s steps(1) infinite}#aqc-pop.red .g,#aqc-pop.red .ph{animation:aqcg 1s steps(1) infinite}#aqc-pop.red .ch b{color:#ff4d4d!important}#aqc-btn.red{animation:aqcb 1s steps(1) infinite;border-color:#ff2a2a}' +
     '#aqc-pop .you .hd{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)!important;margin-bottom:3px}#aqc-pop .you .hd b{color:var(--gold)!important}' +
     '#aqc-pop .you .hint{font-size:10.5px;color:var(--mut)!important}#aqc-pop .you a{color:var(--link)!important;cursor:pointer;text-decoration:none;font-weight:700}' +
     '#aqc-pop pre{margin:0;padding:8px;white-space:pre-wrap;word-break:break-all;font:10px/1.3 monospace;background:var(--row2);color:var(--tx)!important;max-height:200px;overflow:auto;user-select:text}' +
@@ -252,6 +255,7 @@
           (d.war.type ? '<span class="' + (/TERMED/i.test(d.war.type) ? 't' : '') + '">' + esc(d.war.type) + '</span>' : '') + '</div>';
         h += scoreHtml(d.war, vs);
       }
+      h += '<div id="aqc-chain"></div>';
       h += '<div class="g">Next Events</div>';
       if (!d.events.length) h += '<div class="m">No upcoming events</div>';
       d.events.forEach(function (e, i) {
@@ -263,12 +267,30 @@
         h += '<div class="r' + (i % 2 ? ' alt' : '') + '"><div class="l" style="--c:' + e.color + '">' + dt.getUTCDate() + ' ' + MON[dt.getUTCMonth()] + '<small>' + DAYS[dt.getUTCDay()] + '</small></div><div class="v">' + esc(e.title) + (meta.length ? '<small>' + esc(meta.join(' | ')) + '</small>' : '') + '</div><div class="w">' + when + '</div></div>';
       });
       h += '<div class="f"><a href="' + PAGE + '" target="_blank" rel="noopener">Open full calendar</a><small style="display:block;margin-top:4px"><a id="aqc-key">API key</a> | <a id="aqc-dbg">Test API</a></small></div><div id="aqc-out"></div>';
-      p.innerHTML = h; theme(); fillYou(d);
+      p.innerHTML = h; theme(); fillYou(d); paintChain();
     }
     function open() {
       p.style.display = 'block'; theme(); p.innerHTML = '<div class="m">Loading...</div>';
       load(false).then(draw, function (e) { p.innerHTML = '<div class="m">Could not load the calendar (' + esc(e.message) + ')</div>'; });
     }
+    var chain = null, tmr = null;
+    function paintChain() {
+      var el = document.getElementById('aqc-chain'), rem = chain && chain.end ? chain.end - Math.floor(Date.now() / 1000) : 0, red = rem > 0 && rem < 60;
+      p.classList.toggle('red', red); b.classList.toggle('red', red);
+      if (!el) return;
+      if (!chain || rem <= 0 || !(chain.cur > 0)) { el.innerHTML = ''; return; }
+      var mm = Math.floor(rem / 60), ss = rem % 60;
+      el.innerHTML = '<div class="ch"><span>Chain ' + chain.cur + (chain.max ? ' / ' + chain.max : '') + '</span><b>' + (mm < 10 ? '0' : '') + mm + ':' + (ss < 10 ? '0' : '') + ss + '</b></div>';
+    }
+    function pollChain() {
+      if (!getKey()) return;
+      api('faction/?selections=chain').then(function (j) { var c = j && j.chain || {}; chain = { cur: +c.current || 0, max: +c.max || 0, end: +c.timeout || 0 }; paintChain(); }, function () {});
+    }
+    function pollMine() {
+      if (p.style.display !== 'block' || !last || !last.war || last.war.ended || !getKey()) return;
+      myWar(last.war.warId, last.war, true).then(function (m) { var el = document.getElementById('aqc-you'); if (el) el.innerHTML = youHtml(m, last.war); });
+    }
+    setInterval(paintChain, 1000); setInterval(pollChain, 4000); setInterval(pollMine, 3000); setTimeout(pollChain, 1500);
     theme();
     p.addEventListener('click', function (ev) {
       ev.stopPropagation();
