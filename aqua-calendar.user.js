@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.6.1
+// @version      1.6.2
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -180,6 +180,13 @@
     '#aqc-pop .f a{color:var(--link)!important;font-weight:700;text-decoration:none}';
 
   var MON = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function whenToday(e) {
+    var m = /(\d{1,2}):(\d{2})/.exec(e.time || '');
+    if (!m) return 'today';
+    var n = new Date(), mins = (+m[1]) * 60 + (+m[2]) - (n.getUTCHours() * 60 + n.getUTCMinutes());
+    if (mins <= 0) return 'now';
+    return mins >= 60 ? 'in ' + Math.round(mins / 60) + 'h' : 'in ' + mins + 'm';
+  }
   function ui() {
     var st = document.createElement('style'); st.textContent = css; document.head.appendChild(st);
     var b = document.createElement('button'); b.id = 'aqc-btn'; b.innerHTML = '<span></span>'; b.firstChild.style.backgroundImage = 'url(' + ICON + ')'; b.setAttribute('aria-label', 'AQUA calendar'); b.title = 'AQUA calendar: next events';
@@ -224,7 +231,7 @@
       h += '<div class="g">Next Events</div>';
       if (!d.events.length) h += '<div class="m">No upcoming events</div>';
       d.events.forEach(function (e, i) {
-        var diff = e.s - d.today, when = diff <= 0 ? 'now' : 'in ' + diff + 'd';
+        var diff = e.s - d.today, when = diff < 0 ? 'now' : diff > 0 ? 'in ' + diff + 'd' : whenToday(e);
         var dt = new Date(e.s * 86400000), meta = [];
         if (e.e > e.s) meta.push('to ' + fmt(e.e));
         if (e.time) meta.push(e.time);
