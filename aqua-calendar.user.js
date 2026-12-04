@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.6
+// @version      1.6.1
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -79,11 +79,11 @@
   }
   function load(force) {
     var cached = null;
-    try { cached = JSON.parse(GM_getValue('aquaCal', 'null')); } catch (e) {}
+    try { cached = JSON.parse(GM_getValue('aquaCal2', 'null')); } catch (e) {}
     if (!force && cached && Date.now() - cached.t < CACHE_MS) return Promise.resolve(cached.d);
     return Promise.all([get(url('Events', 'A2:F81')), get(url('Calendar', 'I4:K9')), get(url('War', 'B26:B29')).catch(function () { return ''; })]).then(function (a) {
       var d = parse(csv(a[0]), csv(a[1]), csv(a[2]));
-      try { GM_setValue('aquaCal', JSON.stringify({ t: Date.now(), d: d })); } catch (e) {}
+      try { GM_setValue('aquaCal2', JSON.stringify({ t: Date.now(), d: d })); } catch (e) {}
       return d;
     });
   }
@@ -99,10 +99,17 @@
       return j;
     });
   }
+  function vals(o) { return Array.isArray(o) ? o : (o && typeof o === 'object' ? Object.keys(o).map(function (k) { var v = o[k]; if (v && typeof v === 'object' && v.id == null) v.id = k; return v; }) : []); }
   function findMe(rep, id) {
-    var r = rep && (rep.rankedwarreport || rep), fs = (r && r.factions) || [];
-    for (var i = 0; i < fs.length; i++) { var ms = fs[i].members || []; for (var j = 0; j < ms.length; j++) { if (+ms[j].id === +id) return { score: ms[j].score, attacks: ms[j].attacks }; } }
+    var r = rep && (rep.rankedwarreport || rep), fs = vals(r && r.factions);
+    for (var i = 0; i < fs.length; i++) { var ms = vals(fs[i] && fs[i].members); for (var j = 0; j < ms.length; j++) { if (ms[j] && +ms[j].id === +id) return { score: ms[j].score, attacks: ms[j].attacks }; } }
     return null;
+  }
+  function repPaths(id) { return ['v2/faction/' + id + '/rankedwarreport', 'v2/torn/' + id + '/rankedwarreport', 'torn/' + id + '?selections=rankedwarreport']; }
+  function firstReport(id) {
+    var ps = repPaths(id), i = 0, lastErr;
+    function next() { if (i >= ps.length) return Promise.reject(lastErr || new Error('no report')); return api(ps[i++]).catch(function (e) { if (!lastErr) lastErr = e; return next(); }); }
+    return next();
   }
   function myWar(warId) {
     if (!getKey()) return Promise.resolve({ state: 'nokey' });
@@ -111,7 +118,7 @@
     var done = function (v) { try { GM_setValue('aquaMy', JSON.stringify({ t: Date.now(), w: warId, v: v })); } catch (e) {} return v; };
     return api('user/?selections=basic').then(function (b) {
       var id = b.player_id; if (!id || !warId) throw new Error('no war id');
-      return api('v2/faction/' + warId + '/rankedwarreport').catch(function () { return api('v2/torn/' + warId + '/rankedwarreport'); }).then(function (rep) {
+      return firstReport(warId).then(function (rep) {
         var me = findMe(rep, id); return done(me ? { state: 'ok', score: me.score, attacks: me.attacks } : { state: 'none' });
       });
     }).catch(function (e) { return { state: 'err', msg: e.message }; });
@@ -122,7 +129,7 @@
       out.push('basic OK (player ' + b.player_id + ')');
       return load(false).then(function (d) {
         var id = d.war && d.war.warId; out.push('war id from sheet: ' + id);
-        var paths = ['v2/faction/' + id + '/rankedwarreport', 'v2/torn/' + id + '/rankedwarreport'];
+        var paths = repPaths(id);
         return paths.reduce(function (p, path) { return p.then(function () { return api(path).then(function (j) { out.push(path + ' => ' + JSON.stringify(j).slice(0, 700)); }, function (e) { out.push(path + ' => ' + e.message); }); }); }, Promise.resolve());
       });
     }).catch(function (e) { out.push('failed: ' + e.message); }).then(function () { return out.join('\n\n'); });
