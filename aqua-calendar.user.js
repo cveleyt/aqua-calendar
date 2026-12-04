@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         AQUA Calendar popup
 // @namespace    https://cveleyt.github.io/aqua-calendar/
-// @version      1.5
+// @version      1.6
 // @description  Small popup on Torn with the next AQUA faction events and the current war. Reads the AQUA calendar sheet. Does not click or automate anything on Torn.
 // @match        https://www.torn.com/*
 // @grant        GM_xmlhttpRequest
@@ -9,6 +9,7 @@
 // @grant        GM_setValue
 // @connect      docs.google.com
 // @connect      googleusercontent.com
+// @connect      api.torn.com
 // @run-at       document-idle
 // @updateURL    https://cveleyt.github.io/aqua-calendar/aqua-calendar.user.js
 // @downloadURL  https://cveleyt.github.io/aqua-calendar/aqua-calendar.user.js
@@ -52,7 +53,8 @@
   function fmt(i) { var d = new Date(i * 86400000); return DAYS[d.getUTCDay()] + ' ' + d.getUTCDate() + ' ' + MON3[d.getUTCMonth()]; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
-  function parse(evRows, warRows) {
+  function num(x) { var v = parseInt(String(x == null ? '' : x).replace(/[^0-9]/g, ''), 10); return isNaN(v) ? null : v; }
+  function parse(evRows, warRows, scRows) {
     var n = new Date(), today = dayIdx(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate());
     var warPanel = warRows.filter(function (r) { return r.some(function (c) { return String(c).trim() !== ''; }); });
     var status = ((warPanel[2] || [])[0] || '').trim().toUpperCase();
@@ -70,17 +72,60 @@
     });
     out.sort(function (a, b) { return a.s - b.s || a.e - b.e; });
     var teams = ((warPanel[0] || [])[0] || '').split('\n')[0], opp = ((warPanel[0] || [])[2] || '').split('\n')[0];
-    return { today: today, events: out.slice(0, MAX_ROWS), war: warPanel.length ? { vs: teams + ' vs ' + opp, date: (warPanel[1] || [])[0] || '', status: status, type: (warPanel[2] || [])[1] || '' } : null };
+    var capA = num(((((warPanel[0] || [])[0] || '').split('\n')[1]) || '').split('Respect')[0]), capB = num(((((warPanel[0] || [])[2] || '').split('\n')[1]) || '').split('Respect')[0]);
+    var hc = /HIT CAP:\s*([\d,]+)/i.exec((warPanel[2] || [])[2] || '');
+    var sc = (scRows || []).map(function (r) { return (r && r[0]) || ''; });
+    return { today: today, events: out.slice(0, MAX_ROWS), war: warPanel.length ? { vs: teams + ' vs ' + opp, date: ((warPanel[1] || [])[0] || '').replace(/\s+20\d\d(?=\s*\|)/, ''), status: status, type: (warPanel[2] || [])[1] || '', capA: capA, capB: capB, hitCap: hc ? num(hc[1]) : null, warId: num(sc[0]), scoreA: num(sc[1]), scoreB: num(sc[2]), ended: /true/i.test(sc[3] || '') } : null };
   }
   function load(force) {
     var cached = null;
     try { cached = JSON.parse(GM_getValue('aquaCal', 'null')); } catch (e) {}
     if (!force && cached && Date.now() - cached.t < CACHE_MS) return Promise.resolve(cached.d);
-    return Promise.all([get(url('Events', 'A2:F81')), get(url('Calendar', 'I4:K9'))]).then(function (a) {
-      var d = parse(csv(a[0]), csv(a[1]));
+    return Promise.all([get(url('Events', 'A2:F81')), get(url('Calendar', 'I4:K9')), get(url('War', 'B26:B29')).catch(function () { return ''; })]).then(function (a) {
+      var d = parse(csv(a[0]), csv(a[1]), csv(a[2]));
       try { GM_setValue('aquaCal', JSON.stringify({ t: Date.now(), d: d })); } catch (e) {}
       return d;
     });
+  }
+
+
+  /* ---- personal war score (needs the player's own API key, stored only in Tampermonkey) ---- */
+  function getKey() { try { return String(GM_getValue('aquaKey', '') || ''); } catch (e) { return ''; } }
+  function api(path) {
+    var k = getKey(); if (!k) return Promise.reject(new Error('no key'));
+    return get('https://api.torn.com/' + path + (path.indexOf('?') < 0 ? '?' : '&') + 'key=' + encodeURIComponent(k)).then(function (t) {
+      var j; try { j = JSON.parse(t); } catch (e) { throw new Error('bad response'); }
+      if (j && j.error) throw new Error('Torn API: ' + (j.error.error || j.error.code || 'error'));
+      return j;
+    });
+  }
+  function findMe(rep, id) {
+    var r = rep && (rep.rankedwarreport || rep), fs = (r && r.factions) || [];
+    for (var i = 0; i < fs.length; i++) { var ms = fs[i].members || []; for (var j = 0; j < ms.length; j++) { if (+ms[j].id === +id) return { score: ms[j].score, attacks: ms[j].attacks }; } }
+    return null;
+  }
+  function myWar(warId) {
+    if (!getKey()) return Promise.resolve({ state: 'nokey' });
+    var cache = null; try { cache = JSON.parse(GM_getValue('aquaMy', 'null')); } catch (e) {}
+    if (cache && cache.w === warId && Date.now() - cache.t < 60000) return Promise.resolve(cache.v);
+    var done = function (v) { try { GM_setValue('aquaMy', JSON.stringify({ t: Date.now(), w: warId, v: v })); } catch (e) {} return v; };
+    return api('user/?selections=basic').then(function (b) {
+      var id = b.player_id; if (!id || !warId) throw new Error('no war id');
+      return api('v2/faction/' + warId + '/rankedwarreport').catch(function () { return api('v2/torn/' + warId + '/rankedwarreport'); }).then(function (rep) {
+        var me = findMe(rep, id); return done(me ? { state: 'ok', score: me.score, attacks: me.attacks } : { state: 'none' });
+      });
+    }).catch(function (e) { return { state: 'err', msg: e.message }; });
+  }
+  function debugApi() {
+    var out = [];
+    return api('user/?selections=basic').then(function (b) {
+      out.push('basic OK (player ' + b.player_id + ')');
+      return load(false).then(function (d) {
+        var id = d.war && d.war.warId; out.push('war id from sheet: ' + id);
+        var paths = ['v2/faction/' + id + '/rankedwarreport', 'v2/torn/' + id + '/rankedwarreport'];
+        return paths.reduce(function (p, path) { return p.then(function () { return api(path).then(function (j) { out.push(path + ' => ' + JSON.stringify(j).slice(0, 700)); }, function (e) { out.push(path + ' => ' + e.message); }); }); }, Promise.resolve());
+      });
+    }).catch(function (e) { out.push('failed: ' + e.message); }).then(function () { return out.join('\n\n'); });
   }
 
   var css = '' +
@@ -112,6 +157,17 @@
     '#aqc-pop .r .v{padding:4px 8px;color:var(--tx)!important}' +
     '#aqc-pop .r .v small{display:block;color:var(--mut)!important;font-size:10.5px}' +
     '#aqc-pop .r .w{padding:0 8px;color:var(--ok)!important;font-weight:700;font-size:11px;white-space:nowrap}' +
+    '#aqc-pop .sc{padding:2px 9px 7px;background:var(--row);color:var(--tx)!important}' +
+    '#aqc-pop .sc .rw{display:grid;grid-template-columns:44px 1fr auto;gap:6px;align-items:center;margin:4px 0;font-size:11px}' +
+    '#aqc-pop .sc .bar{height:7px;border-radius:4px;background:rgba(127,127,127,.28);overflow:hidden}' +
+    '#aqc-pop .sc .bar i{display:block;height:100%;border-radius:4px;background:linear-gradient(90deg,#1b7c80,#5fb3b3)}' +
+    '#aqc-pop .sc .bar i.o{background:linear-gradient(90deg,#8c3a3a,#c0504d)}#aqc-pop .sc .bar i.y{background:linear-gradient(90deg,#b8902a,#e0b84a)}' +
+    '#aqc-pop .sc .nm{color:var(--mut)!important;font-size:10.5px}#aqc-pop .sc .num{color:var(--tx)!important;font-size:10.5px;white-space:nowrap}#aqc-pop .sc .num b{color:var(--tx)!important}' +
+    '#aqc-pop .you{border-top:1px solid var(--sep);margin-top:6px;padding-top:6px}' +
+    '#aqc-pop .you .hd{display:flex;justify-content:space-between;font-size:11px;color:var(--mut)!important;margin-bottom:3px}#aqc-pop .you .hd b{color:var(--gold)!important}' +
+    '#aqc-pop .you .hint{font-size:10.5px;color:var(--mut)!important}#aqc-pop .you a{color:var(--link)!important;cursor:pointer;text-decoration:none;font-weight:700}' +
+    '#aqc-pop pre{margin:0;padding:8px;white-space:pre-wrap;word-break:break-all;font:10px/1.3 monospace;background:var(--row2);color:var(--tx)!important;max-height:200px;overflow:auto;user-select:text}' +
+    '#aqc-pop .f small a{color:var(--mut)!important;font-weight:400;cursor:pointer;text-decoration:underline}' +
     '#aqc-pop .m{padding:14px;text-align:center;background:var(--row);color:var(--mut)!important}' +
     '#aqc-pop .f{padding:7px;text-align:center;border-top:1px solid var(--sep);background:var(--row)}' +
     '#aqc-pop .f a{color:var(--link)!important;font-weight:700;text-decoration:none}';
@@ -127,6 +183,27 @@
     var last = null;
     function theme() { p.classList.toggle('light', light); b.classList.toggle('light', light); }
     function chipCls(t) { t = (t || '').toUpperCase(); return t === 'UPCOMING' ? 'up' : t === 'ONGOING' ? 'on' : ''; }
+    function fmtN(n) { return n == null ? '-' : String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ','); }
+    function bar(v, cap, cls, other) { var w = cap ? Math.min(100, (v || 0) / cap * 100) : ((v || 0) + (other || 0) ? (v || 0) / ((v || 0) + (other || 0)) * 100 : 0); return '<span class="bar"><i class="' + cls + '" style="width:' + w.toFixed(1) + '%"></i></span>'; }
+    function scoreHtml(w, vs) {
+      if (w.scoreA == null && w.scoreB == null && !w.capA && !w.capB) return '';
+      var h = '<div class="sc">';
+      h += '<div class="rw"><span class="nm">' + esc(vs[0]) + '</span>' + bar(w.scoreA, w.capA, '', w.scoreB) + '<span class="num"><b>' + fmtN(w.scoreA) + '</b>' + (w.capA ? ' / ' + fmtN(w.capA) : '') + '</span></div>';
+      h += '<div class="rw"><span class="nm">' + esc(vs[1] || '') + '</span>' + bar(w.scoreB, w.capB, 'o', w.scoreA) + '<span class="num"><b>' + fmtN(w.scoreB) + '</b>' + (w.capB ? ' / ' + fmtN(w.capB) : '') + '</span></div>';
+      h += '<div class="you" id="aqc-you"><div class="hint">Your score: loading...</div></div></div>';
+      return h;
+    }
+    function youHtml(m, w) {
+      if (m.state === 'nokey') return '<div class="hint">Your score: <a id="aqc-key2">add your API key</a></div>';
+      if (m.state === 'err') return '<div class="hint">Your score: ' + esc(m.msg || 'unavailable') + ' (<a id="aqc-key2">key</a>)</div>';
+      if (m.state === 'none') return '<div class="hint">Your score: none yet (no attacks counted)</div>';
+      var sc = Math.round(m.score * 100) / 100, cap = w.hitCap;
+      return '<div class="hd"><span>Your score</span><span><b>' + fmtN(Math.round(sc)) + '</b>' + (cap ? ' / ' + fmtN(cap) + ' hit cap' : '') + (m.attacks != null ? ' | ' + m.attacks + ' hits' : '') + '</span></div>' + (cap ? bar(sc, cap, 'y') : '');
+    }
+    function fillYou(d) {
+      if (!d.war) return;
+      myWar(d.war.warId).then(function (m) { var el = document.getElementById('aqc-you'); if (el) el.innerHTML = youHtml(m, d.war); });
+    }
     function draw(d) {
       last = d;
       var h = '<div class="ph"><img src="' + ICON + '" alt=""><span class="tt">AQUA Calendar</span><button class="tg" id="aqc-tg" title="Dark / light mode">' + (light ? '☾' : '☼') + '</button></div>';
@@ -135,6 +212,7 @@
         h += '<div class="g">Ranked War</div><div class="vs">' + esc(vs[0]) + '<i>VS</i>' + esc(vs[1] || '') + '</div><div class="dt">' + esc(d.war.date) + '</div><div class="st">' +
           (d.war.status ? '<span class="' + chipCls(d.war.status) + '">' + esc(d.war.status) + '</span>' : '') +
           (d.war.type ? '<span class="' + (/TERMED/i.test(d.war.type) ? 't' : '') + '">' + esc(d.war.type) + '</span>' : '') + '</div>';
+        h += scoreHtml(d.war, vs);
       }
       h += '<div class="g">Next Events</div>';
       if (!d.events.length) h += '<div class="m">No upcoming events</div>';
@@ -146,8 +224,8 @@
         if (e.host && !e.war) meta.push('Host: ' + e.host);
         h += '<div class="r' + (i % 2 ? ' alt' : '') + '"><div class="l" style="--c:' + e.color + '">' + dt.getUTCDate() + ' ' + MON[dt.getUTCMonth()] + '<small>' + DAYS[dt.getUTCDay()] + '</small></div><div class="v">' + esc(e.title) + (meta.length ? '<small>' + esc(meta.join(' | ')) + '</small>' : '') + '</div><div class="w">' + when + '</div></div>';
       });
-      h += '<div class="f"><a href="' + PAGE + '" target="_blank" rel="noopener">Open full calendar</a></div>';
-      p.innerHTML = h; theme();
+      h += '<div class="f"><a href="' + PAGE + '" target="_blank" rel="noopener">Open full calendar</a><small style="display:block;margin-top:4px"><a id="aqc-key">API key</a> | <a id="aqc-dbg">Test API</a></small></div><div id="aqc-out"></div>';
+      p.innerHTML = h; theme(); fillYou(d);
     }
     function open() {
       p.style.display = 'block'; theme(); p.innerHTML = '<div class="m">Loading...</div>';
@@ -156,6 +234,13 @@
     theme();
     p.addEventListener('click', function (ev) {
       ev.stopPropagation();
+      var id = ev.target && ev.target.id;
+      if (id === 'aqc-key' || id === 'aqc-key2') {
+        var k = window.prompt('Paste your Torn API key (kept only in your Tampermonkey storage). Leave empty to remove it.', ''); 
+        if (k !== null) { try { GM_setValue('aquaKey', k.trim()); GM_setValue('aquaMy', 'null'); } catch (e) {} if (last) draw(last); }
+        return;
+      }
+      if (id === 'aqc-dbg') { var o = document.getElementById('aqc-out'); if (o) { o.innerHTML = '<pre>Testing...</pre>'; debugApi().then(function (t) { o.innerHTML = '<pre>' + esc(t) + '</pre>'; }); } return; }
       if (ev.target && ev.target.id === 'aqc-tg') { light = !light; try { GM_setValue('aquaTheme', light ? 'light' : 'dark'); } catch (e) {} if (last) draw(last); else theme(); }
     });
     b.addEventListener('click', function (ev) { ev.stopPropagation(); if (p.style.display === 'block') p.style.display = 'none'; else open(); });
